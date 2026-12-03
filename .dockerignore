@@ -1,0 +1,34 @@
+# VCS
+.git/
+.gitignore
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+node_modules/
+
+# Python / Backend
+backend/.venv/
+backend/__pycache__/
+backend/*.pyc
+backend/.pytest_cache/
+backend/.coverage
+backend/htmlcov/
+backend/*.db
+backend/*.sqlite
+backend/media/
+.venv/
+__pycache__/
+
+# Docker & Temp
+.dockerignore
+Dockerfile*
+docker-compose*.yml
+media/
+storage/
+minio_data/
+*.log
+.DS_Store
+Thumbs.db

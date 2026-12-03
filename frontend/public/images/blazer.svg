@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" fill="none">
+  <defs>
+    <linearGradient id="blazerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#18181b" />
+      <stop offset="100%" stop-color="#09090b" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="500" fill="#121215" />
+  <!-- Lapels and Collar -->
+  <path d="M120 80 L200 240 L160 380 L80 340 L100 120 Z" fill="url(#blazerGrad)" stroke="#27272a" stroke-width="2" />
+  <path d="M280 80 L200 240 L240 380 L320 340 L300 120 Z" fill="url(#blazerGrad)" stroke="#27272a" stroke-width="2" />
+  <!-- Peaked Lapel detail -->
+  <path d="M160 80 L200 180 L240 80" stroke="#C9A96E" stroke-width="1.5" fill="none" opacity="0.6"/>
+  <!-- Gold Accent Buttons -->
+  <circle cx="200" cy="280" r="6" fill="#C9A96E" />
+  <circle cx="200" cy="330" r="6" fill="#C9A96E" />
+  <text x="200" y="440" fill="#71717a" font-family="serif" font-size="14" text-anchor="middle" letter-spacing="3">STRUCTURED BLAZER</text>
+</svg>

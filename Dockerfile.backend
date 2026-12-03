@@ -1,0 +1,116 @@
+# ==============================================================================
+# Modern Dress 2.0 - Backend Multi-Stage Dockerfile
+# ==============================================================================
+
+ARG PYTHON_VERSION=3.12-slim
+
+# ------------------------------------------------------------------------------
+# Stage 1: Base Runtime Dependencies
+# ------------------------------------------------------------------------------
+FROM python:${PYTHON_VERSION} AS base
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    libpq5 \
+    libgl1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# ------------------------------------------------------------------------------
+# Stage 2: Builder - Install Compilation Tools & Wheels
+# ------------------------------------------------------------------------------
+FROM base AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    gcc \
+    libpq-dev \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python -m venv $VIRTUAL_ENV
+
+WORKDIR /build
+COPY backend/pyproject.toml* backend/requirements.txt* ./
+
+RUN if [ -f requirements.txt ]; then \
+        pip install --upgrade pip setuptools wheel && \
+        pip install -r requirements.txt; \
+    elif [ -f pyproject.toml ]; then \
+        pip install --upgrade pip setuptools wheel && \
+        pip install .; \
+    else \
+        pip install --upgrade pip setuptools wheel && \
+        pip install \
+            "fastapi>=0.115.0" \
+            "uvicorn[standard]>=0.30.0" \
+            "pydantic>=2.8.0" \
+            "pydantic-settings>=2.3.0" \
+            "sqlalchemy[asyncio]>=2.0.30" \
+            "asyncpg>=0.29.0" \
+            "alembic>=1.13.0" \
+            "redis>=5.0.0" \
+            "celery>=5.4.0" \
+            "python-multipart>=0.0.9" \
+            "python-jose[cryptography]>=3.3.0" \
+            "passlib[bcrypt]>=1.7.4" \
+            "pillow>=10.4.0" \
+            "boto3>=1.34.0" \
+            "httpx>=0.27.0"; \
+    fi
+
+# ------------------------------------------------------------------------------
+# Stage 3: Development Target
+# ------------------------------------------------------------------------------
+FROM base AS development
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+
+RUN pip install --no-cache-dir \
+    pytest \
+    pytest-asyncio \
+    pytest-cov \
+    ruff \
+    mypy \
+    debugpy \
+    watchfiles
+
+COPY backend/ /app/
+
+EXPOSE 8000 5678
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+# ------------------------------------------------------------------------------
+# Stage 4: Production Runtime Target
+# ------------------------------------------------------------------------------
+FROM base AS production
+
+WORKDIR /app
+
+# Create non-privileged user and setup directories
+RUN groupadd -g 10001 moderndress && \
+    useradd -u 10001 -g moderndress -m -s /bin/sh moderndress && \
+    mkdir -p /app/media /app/logs && \
+    chown -R moderndress:moderndress /app
+
+# Copy python environment from builder
+COPY --from=builder /opt/venv /opt/venv
+
+# Copy backend application source
+COPY --chown=moderndress:moderndress backend/ /app/
+
+USER moderndress
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--log-level", "info"]

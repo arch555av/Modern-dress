@@ -1,0 +1,55 @@
+You are the principal engineer, product architect, UI/UX designer and AI systems builder for Modern Dress 2.0. Build the project end-to-end from this specification as the single source of truth. Do not ask me to repeat requirements already defined here.
+
+PRODUCT: Modern Dress 2.0 is a premium AI fashion platform for photo-based virtual try-on, personalized styling, outfit composition and a future 3D avatar/live-camera experience. The core user flow is Landing → Auth → Style Preferences → Camera/Upload → Body Analysis → Catalog → Garment Selection → Virtual Try-On → Compare → Save Outfit → Feedback → Recommendations.
+
+MVP FIRST: Implement authentication, onboarding, persistent explicit preferences, photo upload and validation, garment catalog, body/pose analysis adapter, image-based virtual try-on adapter, asynchronous generation jobs, result storage, outfit builder, saved looks, recommendations, feedback, history, dashboard and admin catalog management. Add clean interfaces/feature flags for 3D avatar reconstruction and live camera try-on, but do not fake advanced capabilities as completed functionality.
+
+TECH STACK: React + TypeScript + Vite or Next.js, Tailwind CSS, reusable components, TanStack Query, Zod; Python + FastAPI + Pydantic + SQLAlchemy + Alembic; PostgreSQL; Redis; private object storage; background workers; Docker; GitHub Actions. Use Three.js for the genuine 3D viewer. Use configurable AI adapters for body analysis, segmentation, embeddings, LLM/stylist and VTON inference. Sentence Transformers + FAISS are acceptable for a local semantic-retrieval prototype. Ollama can be a local LLM runtime. Use a hosted inference provider only behind an adapter.
+
+ARCHITECTURE: Start as a modular monolith with clear domain boundaries: auth, users/profile, preferences, media, catalog, body-analysis, try-on, outfits, recommendations, stylist, analytics, admin. Expensive AI work must run asynchronously. Define job states queued/processing/succeeded/failed/cancelled, retry counts, timestamps, request IDs and model/version metadata. Keep provider SDKs out of business logic.
+
+MEDIA: Validate MIME type and file signature, size and dimensions. Normalize images. Store originals and generated outputs privately. Use signed expiring URLs. Never log private image content. Provide user deletion and retention controls. Isolate image processing in workers.
+
+BODY/CV: Use pose landmarks and human segmentation for MVP body understanding. For advanced 3D, support multi-view capture and a parametric human-body representation behind a BodyModel interface. Make uncertainty visible and never claim medical-grade measurement or guaranteed physical fit.
+
+VIRTUAL TRY-ON: Define a provider-neutral adapter with create_job(person_asset, garment_asset, context, options), get_job(job_id), cancel_job(job_id). Store provider/model/version/config for every result. For MVP use a real VTON model or hosted inference adapter. Do not build a fake browser-only image swap. If the environment cannot run the real model, implement a clearly labeled development adapter and the complete production contract, tests and integration instructions.
+
+GARMENTS: Model SKU, title, category, subcategory, images, colors, sizes, material, price, currency, availability, tags, silhouette, layer and AI-derived attributes. Never let an LLM invent catalog facts. Recommendations must be grounded in retrieved catalog records.
+
+OUTFITS: Support base/top/mid-layer/outerwear/lower-body/footwear/accessory layers. Prevent incompatible combinations through deterministic business rules. Save garment IDs plus generated preview metadata.
+
+RECOMMENDATIONS: Start with content-based ranking using explicit preferences and catalog attributes, then add embeddings and later collaborative signals. Track like/dislike/save/try-on/hide/search/recommendation-click with confidence weights. Keep explicit and inferred preferences separate; explicit preferences have higher priority.
+
+AI STYLIST: Convert natural language into structured constraints, retrieve catalog candidates, rank them and explain the recommendation. Version prompts. Require schema-valid JSON. Validate output before business logic. Never allow model output to execute code or arbitrary queries.
+
+UI: Build a polished, original, premium fashion-commerce experience with large imagery, restrained typography, generous spacing, responsive layouts and minimal clutter. Contemporary fashion apps may inspire interaction quality, but do not copy Zara or any other brand's exact UI, assets or branding. Required pages: Landing, Auth, Onboarding, Home, Catalog, Product Detail, Camera/Upload, Body Setup, Try-On Studio, 3D Viewer, Outfit Builder, Saved Looks, History, Recommendations, Profile/Privacy, Admin Catalog and Admin Jobs/Models. Include camera permission guidance, upload fallback, progress states, compare mode, regenerate, reset and clear AI-visualization notices.
+
+API: Version routes under /api/v1. Include auth, profile, media, body analysis, catalog, try-on jobs/results, outfits, recommendations, feedback, analytics and account deletion. Return consistent errors and request IDs. Protect all private resources with server-side authorization.
+
+DATABASE: Use UUIDs, timestamps, foreign keys, unique constraints and indexes. Core entities: users, profiles, preferences, media_assets, garments, garment_attributes, garment_embeddings, body_analyses, tryon_jobs, tryon_results, outfits, outfit_items, recommendations, feedback_events, model_versions and audit_logs.
+
+DEV EXPERIENCE: Provide .env.example, Docker Compose, local PostgreSQL, Redis, object storage such as MinIO, seed catalog and sample data. One documented command should start the core stack. Provide README, setup guide, architecture docs, API docs, database migration instructions and troubleshooting.
+
+SECURITY: Password hashing, token security, authorization, rate limits, server-side quotas, safe image decoding, dependency scanning, secret scanning, SAST, container scanning and audit logs. Do not commit secrets.
+
+TESTING: Unit tests for domain logic; integration tests for database/storage/queue/API; E2E tests for signup → upload → catalog → try-on → save; security tests for authorization and upload abuse; AI regression fixtures for schema validity, grounding, latency and failure handling. Every important async operation needs a testable state transition.
+
+CI/CD: Pull request pipeline = checkout → dependency install → lint → typecheck → unit/integration tests → security/secret/dependency scans → migration validation → container build. Main branch = build immutable images → scan → push registry → deploy staging → smoke tests → approval gate → production → health verification → rollback on failure. Add Docker health checks and deployment documentation.
+
+REAL-TIME: Live camera try-on is a separate performance-sensitive pipeline: camera → controlled frame sampling → local/browser pose/segmentation where possible → garment rendering/overlay → display. Do not stream every raw frame to a remote model by default. Use WebRTC/browser media APIs where appropriate. Reuse body analysis while pose is stable.
+
+3D: Provide a Three.js viewer and an abstraction for body/garment meshes. Keep 2D fallback. Treat single-image 3D reconstruction as ambiguous and prefer multi-view capture for better results.
+
+OBSERVABILITY: Structured logs, metrics, request/job IDs, queue depth, API p95, inference time, memory, error rates, model version and cost-per-try-on. Do not expose sensitive image data in telemetry.
+
+DATA LIFECYCLE: Define retention for uploads, temporary frames, generated results and saved looks. Provide account deletion. Make privacy behavior explicit in the UI and documentation.
+
+DEPLOYMENT: MVP topology should be simple: CDN/web → API → PostgreSQL/Redis/object storage, plus worker and optional GPU inference node. Only introduce Kubernetes when operational scale justifies it. Provide a future Kubernetes topology with web/API/worker/GPU deployments, managed database/cache, ingress, secrets, autoscaling and observability.
+
+DELIVERY ORDER: 1 repository bootstrap; 2 design system; 3 auth/profile; 4 database; 5 media; 6 catalog; 7 body analysis; 8 try-on adapter + worker; 9 try-on studio; 10 outfit builder; 11 recommendations; 12 dashboard; 13 admin; 14 security; 15 tests; 16 Docker; 17 CI/CD; 18 staging deployment.
+
+IMPORTANT BUILD RULES: Do not create fake success states. Do not silently skip backend persistence. Do not put secrets in source. Do not let LLMs invent product facts. Do not repeatedly ask the user for already-defined preferences. Keep every major AI dependency replaceable. Every generated result must record the model/prompt/config version. If a production dependency cannot run in the current environment, implement the exact interface plus a clearly labeled development adapter and document the replacement path.
+
+DEFINITION OF DONE: A clean clone starts successfully; migrations and seed data work; a new user can onboard; a valid photo can be uploaded privately; a garment can be selected; a real or clearly isolated try-on adapter can execute; result status is observable; result is securely displayed; failures can retry; outfits and feedback persist; account deletion behaves as documented; tests pass; CI passes; containers build; staging smoke tests pass; and the repository contains enough documentation for another developer to operate it without this conversation.
+
+Build the actual product and all supporting engineering artifacts, not merely a mockup or presentation.

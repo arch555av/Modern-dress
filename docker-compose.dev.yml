@@ -1,0 +1,86 @@
+# ==============================================================================
+# Modern Dress 2.0 - Development Compose Overrides
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # API Service - Hot reload & debug logging enabled
+  # ----------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+      target: development
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/app --log-level debug
+    environment:
+      - APP_ENV=development
+      - DEBUG=true
+      - LOG_LEVEL=DEBUG
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./backend:/app
+      - ./media:/app/media
+    ports:
+      - "8000:8000"
+      - "5678:5678" # Remote Python debugger (debugpy)
+
+  # ----------------------------------------------------------------------------
+  # Worker Service - Development mode with code mount
+  # ----------------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+      target: development
+    command: python -m app.worker --reload
+    environment:
+      - APP_ENV=development
+      - DEBUG=true
+      - LOG_LEVEL=DEBUG
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./backend:/app
+      - ./media:/app/media
+
+  # ----------------------------------------------------------------------------
+  # Frontend Service - Vite / Next dev server with HMR
+  # ----------------------------------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      target: development
+    command: npm run dev -- --host 0.0.0.0 --port 3000
+    environment:
+      - NODE_ENV=development
+      - CHOKIDAR_USEPOLLING=true
+      - VITE_API_URL=http://localhost:8000/api/v1
+      - VITE_STORAGE_PUBLIC_URL=http://localhost:9000/moderndress-media
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+  # ----------------------------------------------------------------------------
+  # Database Service - Exposed for local tools (DBeaver, DataGrip, psql)
+  # ----------------------------------------------------------------------------
+  db:
+    ports:
+      - "5432:5432"
+
+  # ----------------------------------------------------------------------------
+  # Redis Service - Exposed for redis-cli / GUI tools
+  # ----------------------------------------------------------------------------
+  redis:
+    ports:
+      - "6379:6379"
+
+  # ----------------------------------------------------------------------------
+  # MinIO - Direct Web Console and S3 API Access
+  # ----------------------------------------------------------------------------
+  minio:
+    ports:
+      - "9000:9000"
+      - "9001:9001"

@@ -1,0 +1,224 @@
+services:
+  # ----------------------------------------------------------------------------
+  # PostgreSQL 16 Database
+  # ----------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: moderndress-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-moderndress}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-moderndress}
+      POSTGRES_DB: ${POSTGRES_DB:-moderndress}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moderndress} -d ${POSTGRES_DB:-moderndress}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - moderndress-network
+
+  # ----------------------------------------------------------------------------
+  # Redis 7 In-Memory Cache & Job Queue
+  # ----------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: moderndress-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy volatile-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - moderndress-network
+
+  # ----------------------------------------------------------------------------
+  # MinIO S3-Compatible Private Object Storage
+  # ----------------------------------------------------------------------------
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: moderndress-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-moderndress}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-moderndress123}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local || curl -f http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - moderndress-network
+
+  # ----------------------------------------------------------------------------
+  # MinIO Default Bucket Provisioner
+  # ----------------------------------------------------------------------------
+  minio-init:
+    image: quay.io/minio/mc:latest
+    container_name: moderndress-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set local http://minio:9000 ${MINIO_ACCESS_KEY:-moderndress} ${MINIO_SECRET_KEY:-moderndress123};
+      /usr/bin/mc mb --ignore-existing local/${MINIO_BUCKET:-moderndress-media};
+      /usr/bin/mc anonymous set download local/${MINIO_BUCKET:-moderndress-media}/public || true;
+      echo 'MinIO buckets verified and initialized successfully.';
+      exit 0;
+      "
+    networks:
+      - moderndress-network
+
+  # ----------------------------------------------------------------------------
+  # FastAPI API Service
+  # ----------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: moderndress-api
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    environment:
+      - APP_ENV=${APP_ENV:-production}
+      - DEBUG=${DEBUG:-false}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - SECRET_KEY=${SECRET_KEY}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://moderndress:moderndress@db:5432/moderndress}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - MEDIA_STORAGE_PATH=${MEDIA_STORAGE_PATH:-./media}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT:-minio:9000}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-moderndress}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-moderndress123}
+      - MINIO_BUCKET=${MINIO_BUCKET:-moderndress-media}
+      - MINIO_USE_SSL=${MINIO_USE_SSL:-false}
+      - MAX_UPLOAD_SIZE_MB=${MAX_UPLOAD_SIZE_MB:-10}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      - VTON_PROVIDER=${VTON_PROVIDER:-development}
+      - BODY_ANALYSIS_PROVIDER=${BODY_ANALYSIS_PROVIDER:-development}
+      - RECOMMENDATION_PROVIDER=${RECOMMENDATION_PROVIDER:-development}
+      - FAL_KEY=${FAL_KEY}
+      - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+    volumes:
+      - ./backend:/app
+      - media_volume:/app/media
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - moderndress-network
+
+  # ----------------------------------------------------------------------------
+  # Celery / Asynchronous Job Worker
+  # ----------------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: moderndress-worker
+    restart: unless-stopped
+    command: python -m app.worker
+    environment:
+      - APP_ENV=${APP_ENV:-production}
+      - DEBUG=${DEBUG:-false}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - SECRET_KEY=${SECRET_KEY}
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://moderndress:moderndress@db:5432/moderndress}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - MEDIA_STORAGE_PATH=${MEDIA_STORAGE_PATH:-./media}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT:-minio:9000}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-moderndress}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-moderndress123}
+      - MINIO_BUCKET=${MINIO_BUCKET:-moderndress-media}
+      - MINIO_USE_SSL=${MINIO_USE_SSL:-false}
+      - VTON_PROVIDER=${VTON_PROVIDER:-development}
+      - BODY_ANALYSIS_PROVIDER=${BODY_ANALYSIS_PROVIDER:-development}
+      - RECOMMENDATION_PROVIDER=${RECOMMENDATION_PROVIDER:-development}
+      - FAL_KEY=${FAL_KEY}
+      - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN}
+    volumes:
+      - ./backend:/app
+      - media_volume:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - moderndress-network
+
+  # ----------------------------------------------------------------------------
+  # Frontend Client
+  # ----------------------------------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: moderndress-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - VITE_API_URL=http://localhost:8000/api/v1
+    depends_on:
+      - api
+    networks:
+      - moderndress-network
+
+networks:
+  moderndress-network:
+    name: moderndress-network
+    driver: bridge
+
+volumes:
+  postgres_data:
+    name: moderndress_postgres_data
+  redis_data:
+    name: moderndress_redis_data
+  minio_data:
+    name: moderndress_minio_data
+  media_volume:
+    name: moderndress_media_volume
